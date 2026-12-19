@@ -1,0 +1,70 @@
+name: Build VCam System Tweak (.deb & .dylib)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate project directory
+        run: |
+          MAKEFILE_PATH=$(find . -maxdepth 3 -name "Makefile" -not -path "*/vcamsettings/*" | head -n 1)
+          if [ -z "$MAKEFILE_PATH" ]; then
+            echo "ERROR: Khong tim thay file Makefile. Hay tai cac file trong VCamSystemTweak.zip len tab Code truoc."
+            exit 1
+          fi
+          PROJ_DIR=$(dirname "$MAKEFILE_PATH")
+          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
+          echo "Found project directory: $PROJ_DIR"
+
+      - name: Install build dependencies (ldid, dpkg, xz)
+        run: |
+          brew install ldid dpkg xz
+
+      - name: Install Theos and Patched iOS SDK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/theos/sdks"
+          SDK_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/theos/sdks/releases/latest | grep -o 'https://[^"]*iPhoneOS16\.5\.sdk\.tar\.xz' | head -n 1)
+          if [ -z "$SDK_URL" ]; then
+            SDK_URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/theos/sdks/releases/latest | grep -o 'https://[^"]*iPhoneOS[0-9.]*\.sdk\.tar\.xz' | head -n 1)
+          fi
+          echo "Downloading SDK: $SDK_URL"
+          curl -fSL "$SDK_URL" -o /tmp/sdk.tar.xz
+          tar -xf /tmp/sdk.tar.xz -C "$HOME/theos/sdks"
+          chmod +x "$PROJ_DIR/layout/DEBIAN/postinst" || true
+
+      - name: Build Rootless Package (Dopamine / palera1n Rootless)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/output/rootless"
+          cd "$PROJ_DIR"
+          rm -rf packages
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          cp packages/*.deb "$GITHUB_WORKSPACE/output/rootless/"
+          DYLIB=$(find .theos/obj -maxdepth 2 -name "VCamSystem.dylib" | head -n 1)
+          if [ -n "$DYLIB" ]; then cp "$DYLIB" "$GITHUB_WORKSPACE/output/rootless/VCamSystem-rootless.dylib"; fi
+
+      - name: Build Rootful Package (unc0ver / checkra1n / palera1n Rootful)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/output/rootful"
+          cd "$PROJ_DIR"
+          rm -rf packages
+          make clean package FINALPACKAGE=1
+          cp packages/*.deb "$GITHUB_WORKSPACE/output/rootful/"
+          DYLIB=$(find .theos/obj -maxdepth 2 -name "VCamSystem.dylib" | head -n 1)
+          if [ -n "$DYLIB" ]; then cp "$DYLIB" "$GITHUB_WORKSPACE/output/rootful/VCamSystem-rootful.dylib"; fi
+
+      - name: Upload compiled .deb and .dylib artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VCamSystem-Build-Artifacts
+          path: output/

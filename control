@@ -1,0 +1,9 @@
+Package: com.vcam.system
+Name: VCam System
+Version: 1.1.0
+Architecture: iphoneos-arm
+Description: Camera ao toan he thong cho iOS (ho tro Video MP4/MOV va Anh tinh, lat/xoay khung hinh, tuy chinh truc tiep trong Cai dat).
+Maintainer: VCam Studio
+Author: VCam Studio
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000) | ellekit, preferenceloader
